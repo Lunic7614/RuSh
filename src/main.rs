@@ -19,12 +19,22 @@ fn main() {
         let in_arr: Vec<&str> = user_in.trim().split(" ").collect();
         //println!("Command to run: {:?}", in_arr);
         //println!("{}", in_arr[0]);
-        let mut test = Command::new(in_arr[0]);
-        for i in 1..in_arr.len() {
-            test.arg(in_arr[i]);
+        if in_arr[0].eq("cd") {
+            if in_arr.len() != 2 {
+                println!("{}", "ERROR: cd Can Only Accept One Parameter!".red());
+            }
+            else {
+                env::set_current_dir(in_arr[1]);
+            }
         }
-        //println!("running: {:?}", test);
-        let status = test.status().unwrap();
-        println!("{:?}", status);
+        else {
+            let mut test = Command::new(in_arr[0]);
+            for i in 1..in_arr.len() {
+                test.arg(in_arr[i]);
+            }
+            //println!("running: {:?}", test);
+            let status = test.status().unwrap();
+            println!("{:?}", status);
+        }
     }
 }
