@@ -86,18 +86,18 @@ impl<'a> Lexer<'a> {
         const NONWORDS: &str = "|<>&; ";
         let first = self.input.peek().unwrap(); // safe to unwrap since caller verified it exists
         match first {
-            '\'' => read_single_quote(),
-            '"' => read_double_quote(),
+            '\'' => self.read_single_quote(),
+            '"' => self.read_double_quote(),
             _ => {
                 // loose word, so terminates at space or beginning of possible new token
-                let parts: Vec<WordPart> = Vec::new();
-                if first.eq(&'$') {
+                let mut parts: Vec<WordPart> = Vec::new();
+                if *first =='$' {
                     parts.push(self.read_var(Quotation::None));
                     
                 }
                 let mut current_part: String = String::new();
                 while self.input.peek().is_some() && !NONWORDS.contains(*self.input.peek().unwrap()) {
-                    if self.input.peek().is_some() && self.input.peek().unwrap().eq(&'$') {
+                    if self.input.peek().is_some() && *self.input.peek().unwrap() =='$' {
                         if !current_part.is_empty() {
                             // save the pre-exisitng read-in word then attempt to read in the variable
                             parts.push(WordPart::Literal(current_part.clone(), Quotation::None));
@@ -119,10 +119,10 @@ impl<'a> Lexer<'a> {
         self.input.next(); // consume the $
         let next = self.input.peek();
         if next.is_some() {
-            if next.unwrap().is_alphabetic() || next.unwrap().eq(&'_') {
+            if next.unwrap().is_alphabetic() || *next.unwrap() == '_' {
                 let mut ident: String = String::new();
                 // valid identifier parts are alphanumerics and _
-                while self.input.peek().is_some() && (self.input.peek().unwrap().is_alphanumeric() || self.input.peek().unwrap().eq(&'_')){
+                while self.input.peek().is_some() && (self.input.peek().unwrap().is_alphanumeric() || *self.input.peek().unwrap() == '_'){
                     ident.push(self.input.next().unwrap());
                 }
                 WordPart::Var(ident, quote_status)
@@ -146,11 +146,83 @@ impl<'a> Lexer<'a> {
     }
 
     fn read_single_quote(&mut self) -> Result<Token, &'static str> {
-
+        self.input.next(); // consume the '
+        let mut proper_termination = false; // to verify at the end whether an error should be thrown
+        let mut enquoted_str = String::new();
+        while self.input.peek().is_some() {
+            let curr = self.input.next().unwrap();
+            if curr == '\'' {
+                proper_termination = true;
+                break;
+            }
+            else {
+                enquoted_str.push(curr);
+            }
+        }
+        if proper_termination {
+            let mut part:Vec<WordPart> = Vec::new();
+            part.push(WordPart::Literal(enquoted_str, Quotation::Single));
+            return Ok(Token::Word(part));
+        }
+        else {
+            return Err("Improper Termination")
+        }
     }
 
     fn read_double_quote(&mut self) -> Result<Token, &'static str> {
-        
+        self.input.next(); // consume the "
+        let mut proper_termination = false; // to verify at the end whether an error should be thrown
+        let mut parts: Vec<WordPart> = Vec::new();
+        let mut current_part: String = String::new();
+        while self.input.peek().is_some() {
+            match *self.input.peek().unwrap() {
+                '$' => {
+                    if !current_part.is_empty() {
+                        // save the pre-exisitng read-in word then attempt to read in the variable
+                        parts.push(WordPart::Literal(current_part.clone(), Quotation::Double));
+                        current_part.clear();
+                    }
+                    parts.push(self.read_var(Quotation::Double));
+                }
+                '"' => {
+                    proper_termination = true;
+                    if !current_part.is_empty() {
+                        // save the pre-exisitng read-in word then attempt to read in the variable
+                        parts.push(WordPart::Literal(current_part.clone(), Quotation::Double));
+                        current_part.clear();
+                    }
+                    break;
+                }
+                '\\' => {
+                    self.input.next(); // consume the escape character
+                    if self.input.peek().is_none() {
+                        return Err("Incomplete String!")
+                    }
+                    else {
+                        let next = self.input.peek().unwrap();
+                        match next {
+                            '"' => {current_part.push('"');} 
+                            '$' => {current_part.push('$');}
+                            '\\' => {current_part.push('\\');}
+                            _ => {
+                                current_part.push('\\'); // the \ was actually just a part of the string, not an escape char
+                                continue; // we only read the one char, so we don't want to accidentally stomp over the next one
+                            }
+                        }
+                        self.input.next(); // consume the escaped character
+                    }
+                }
+                _ => {
+                    current_part.push(self.input.next().unwrap());
+                }
+            }
+        }
+        if !proper_termination {
+            Err("Incomplete double quote!")
+        }
+        else {
+            Ok(Token::Word(parts))
+        }
     }
 }
 
