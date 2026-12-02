@@ -1,5 +1,7 @@
-use std::{env,  io::{self, Write}, print, println, process::*};
+use std::{env, eprintln, io::{self, Write}, print, println, process::*, todo};
 use colored::*;
+
+mod lexer;
 
 fn get_prompt_username() -> String {
     env::var("USER")
@@ -18,7 +20,30 @@ fn main() {
         // force buffer flush because sometimes it doesn't do it without \n
         let _ = io::stdout().flush();
         io::stdin().read_line(&mut user_in).expect("Failed to read input");
-        let in_arr: Vec<&str> = user_in.trim().split(" ").collect();
+        let user_in_copy = user_in.clone(); // needed to keep the basic prototype running. WILL BE REMOVED LATER
+
+        let tokens: Vec<lexer::Token>;
+        match lexer::lex(user_in) {
+            Ok(toks) => tokens = toks,
+            Err(_) => {
+                /*let mut old_input = user_in.clone();
+                loop {
+                    // keep prompting user for input until the tokens are sufficiently lexed
+                    println!(">");
+                    let mut next_in: String = String::new();
+                    io::stdin().read_line(&mut next_in).expect("Failed to read input");
+                    old_input.push_str(&next_in);
+                    match lexer::lex(user_in) {
+                        Ok(_) => todo!(),
+                        Err(_) => todo!(),
+                    }
+                }*/
+                todo!()
+            }
+        }
+
+        
+        let in_arr: Vec<&str> = user_in_copy.trim().split(" ").collect();
         match in_arr[0] {
             "cd" => {
                 if in_arr.len() != 2 {
@@ -40,7 +65,7 @@ fn main() {
                 let result = test.status();
                 match result {
                     Ok(_) => {let status = result.unwrap().code().unwrap_or(-1);}, // later, once varibles are implemented we'll save this to $?
-                    Err(error) => {println!("{}\n{}","An Error Occured During Execution:".red(), error.to_string().red())},
+                    Err(error) => {eprintln!("{}\n{}","Failed to start process!:".red(), error.to_string().red())},
                 }
             }
         }
