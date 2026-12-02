@@ -1,9 +1,0 @@
-digraph {
-    rankdir=LR
-    invis [shape=point, style=invis, width=0, height=0, label=""];
-
-    q0 [style="filled"; shape="circle"; color="black"; fillcolor="#FFFFFF";];
-    invis -> q0
-
-    
-}
