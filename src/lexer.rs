@@ -83,11 +83,19 @@ impl<'a> Lexer<'a> {
     }
 
     fn read_word(&mut self) -> Result<Token, &'static str> {
-        const NONWORDS: &str = "|<>&; ";
+        const NONWORDS: &str = "|<>&;";
         let first = self.input.peek().unwrap(); // safe to unwrap since caller verified it exists
         match first {
-            '\'' => self.read_single_quote(),
-            '"' => self.read_double_quote(),
+            '\'' => {
+                let single_quote = self.read_single_quote()?;
+                let mut temp_vec = Vec::new();
+                temp_vec.push(single_quote);
+                Ok(Token::Word(temp_vec))
+            }
+            '"' => {
+                let double_quote = self.read_double_quote()?;
+                Ok(Token::Word(double_quote))
+            }
             _ => {
                 // loose word, so terminates at space or beginning of possible new token
                 let mut parts: Vec<WordPart> = Vec::new();
@@ -96,20 +104,38 @@ impl<'a> Lexer<'a> {
                     
                 }
                 let mut current_part: String = String::new();
-                while self.input.peek().is_some() && !NONWORDS.contains(*self.input.peek().unwrap()) {
-                    if self.input.peek().is_some() && *self.input.peek().unwrap() =='$' {
-                        if !current_part.is_empty() {
-                            // save the pre-exisitng read-in word then attempt to read in the variable
-                            parts.push(WordPart::Literal(current_part.clone(), Quotation::None));
-                            current_part.clear();
+                while self.input.peek().is_some() && (!NONWORDS.contains(*self.input.peek().unwrap()) || self.input.peek().unwrap().is_ascii_whitespace()) {
+                    match self.input.peek().unwrap() {
+                        '$' => {
+                            if !current_part.is_empty() {
+                                // save the pre-exisitng read-in word then attempt to read in the variable
+                                parts.push(WordPart::Literal(current_part.clone(), Quotation::None));
+                                current_part.clear();
+                            }
+                            parts.push(self.read_var(Quotation::None));
                         }
-                        parts.push(self.read_var(Quotation::None));
-                    }
-                    else {
-                        current_part.push(self.input.next().unwrap());
+                        '\'' => {
+                            if !current_part.is_empty() {
+                                // save the pre-exisitng read-in word then attempt to read in the single quoted str
+                                parts.push(WordPart::Literal(current_part.clone(), Quotation::None));
+                                current_part.clear();
+                            }
+                            let single_quote = self.read_single_quote()?;
+                            parts.push(single_quote);
+                        }
+                        '"' => {
+                            if !current_part.is_empty() {
+                                // save the pre-exisitng read-in word then attempt to read in the double quoted str
+                                parts.push(WordPart::Literal(current_part.clone(), Quotation::None));
+                                current_part.clear();
+                            }
+                            let mut double_quote = self.read_double_quote()?;
+                            parts.append(&mut double_quote);
+                        }
+                        _ => { current_part.push(self.input.next().unwrap()); }
                     }
                 }
-
+                parts.push(WordPart::Literal(current_part.clone(), Quotation::None));
                 return Ok(Token::Word(parts));
             }
         }
@@ -145,7 +171,7 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    fn read_single_quote(&mut self) -> Result<Token, &'static str> {
+    fn read_single_quote(&mut self) -> Result<WordPart, &'static str> {
         self.input.next(); // consume the '
         let mut proper_termination = false; // to verify at the end whether an error should be thrown
         let mut enquoted_str = String::new();
@@ -160,16 +186,14 @@ impl<'a> Lexer<'a> {
             }
         }
         if proper_termination {
-            let mut part:Vec<WordPart> = Vec::new();
-            part.push(WordPart::Literal(enquoted_str, Quotation::Single));
-            return Ok(Token::Word(part));
+            return Ok(WordPart::Literal(enquoted_str, Quotation::Single));
         }
         else {
             return Err("Improper Termination")
         }
     }
 
-    fn read_double_quote(&mut self) -> Result<Token, &'static str> {
+    fn read_double_quote(&mut self) -> Result<Vec<WordPart>, &'static str> {
         self.input.next(); // consume the "
         let mut proper_termination = false; // to verify at the end whether an error should be thrown
         let mut parts: Vec<WordPart> = Vec::new();
@@ -186,11 +210,9 @@ impl<'a> Lexer<'a> {
                 }
                 '"' => {
                     proper_termination = true;
-                    if !current_part.is_empty() {
-                        // save the pre-exisitng read-in word then attempt to read in the variable
-                        parts.push(WordPart::Literal(current_part.clone(), Quotation::Double));
-                        current_part.clear();
-                    }
+                    parts.push(WordPart::Literal(current_part.clone(), Quotation::Double));
+                    current_part.clear();
+                    self.input.next(); // consume the closing "
                     break;
                 }
                 '\\' => {
@@ -221,7 +243,7 @@ impl<'a> Lexer<'a> {
             Err("Incomplete double quote!")
         }
         else {
-            Ok(Token::Word(parts))
+            Ok(parts)
         }
     }
 }
@@ -231,6 +253,11 @@ pub fn lex(curr_line: String) -> Result<Vec<Token>, &'static str> {
     let mut lexer: Lexer = Lexer::new(&curr_line);
     while lexer.input.peek().is_some() {
         let curr_char = lexer.input.peek().unwrap(); // safe since we know it exists
+        // skip whitespace
+        if curr_char.is_ascii_whitespace() {
+            lexer.input.next();
+            continue;
+        }
         match curr_char {
             '|' => {
                 tokens.push(lexer.read_pipe_or());
