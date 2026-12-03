@@ -4,6 +4,7 @@ use rustyline::error::ReadlineError;
 use rustyline::{DefaultEditor, Result};
 
 mod lexer;
+mod parser;
 
 fn get_prompt_username() -> String {
     env::var("USER")
@@ -53,22 +54,12 @@ fn main() {
         match lexer::lex(user_in) {
             Ok(toks) => tokens = toks,
             Err(_) => {
-                /*let mut old_input = user_in.clone();
-                loop {
-                    // keep prompting user for input until the tokens are sufficiently lexed
-                    println!(">");
-                    let mut next_in: String = String::new();
-                    io::stdin().read_line(&mut next_in).expect("Failed to read input");
-                    old_input.push_str(&next_in);
-                    match lexer::lex(user_in) {
-                        Ok(_) => todo!(),
-                        Err(_) => todo!(),
-                    }
-                }*/
-                todo!()
+                eprintln!("{}","insufficient input!".red());
+                eprintln!("{}","actual handling of this to be implemented later".red());
+                continue;
             }
         }
-        
+        println!("{:?}", tokens);
         
         let in_arr: Vec<&str> = user_in_copy.trim().split(" ").collect();
         match in_arr[0] {
@@ -92,7 +83,7 @@ fn main() {
                 let result = test.status();
                 match result {
                     Ok(_) => {let status = result.unwrap().code().unwrap_or(-1);}, // later, once varibles are implemented we'll save this to $?
-                    Err(error) => {eprintln!("{}\n{}","Failed to start process!:".red(), error.to_string().red())},
+                    Err(error) => {eprintln!("{}\n{}","Failed to start process!".red(), error.to_string().red())},
                 }
             }
         }
