@@ -5,12 +5,13 @@ use regex::*;
 
 /**
  * Grammar:
- * sequence := and_or ( (';' | '&') and_or )* [';' | '&']
- * and_or   := pipeline ( ('&&' | '||') pipeline )*
- * pipeline := command ( '|' command )*
- * command  := assignment* word* redirect*
- * assignment:= NAME '=' word          (only before the command name)
- * redirect  := ('<' | '>' | '>>') word
+ * sequence  := and_or ( (';' | '&') and_or )* [';' | '&']
+ * and_or    := pipeline ( ('&&' | '||') pipeline )*
+ * pipeline  := command ( '|' command )*
+ * command   := prefix* [ WORD suffix* ]
+ * prefix    := ASSIGNMENT_WORD | redirect
+ * suffix    := WORD | redirect
+ * redirect  := ('<' | '>' | '>>') WORD
  */
 
 
@@ -145,7 +146,7 @@ impl Parser  {
         let mut assg: Vec<Assignment> = Vec::new();
         let mut argv: Vec<Word> = Vec::new();
         let mut redirects: Vec<Redirect> = Vec::new();
-        while let Some(next_tok) = self.tokens.peek() && assg_first(next_tok) {
+        /*while let Some(next_tok) = self.tokens.peek() && assg_first(next_tok) {
             assg.push(self.assg()?);
         }
         while let Some(next_tok) = self.tokens.peek() && matches!(next_tok, Token::Word(_)) {
@@ -153,21 +154,52 @@ impl Parser  {
         }
         while let Some(next_tok) = self.tokens.peek() && redir_first(next_tok) {
             redirects.push(self.redir()?);
+        }*/
+        // apparently you can have > out COMMAND and it's equivalent to COMMAND > out???
+        // confirmed it in bash lol
+        while let Some(next_tok) = self.tokens.peek()  {
+            if assg_first(next_tok) {
+                assg.push(self.assg()?);
+            }
+            else if redir_first(next_tok) {
+                redirects.push(self.redir()?);
+            }
+            else {
+                break;
+            }
         }
+        // apparently echo hello > file bye puts the string "hello bye" in the file lol
+        // so you can have args after a redirect too
+        // weird...
+        if let Some(next_tok) = self.tokens.peek() && matches!(*next_tok, Token::Word(_)) {
+            argv.push(self.word()?);
+            while let Some(next_tok) = self.tokens.peek() {
+                if matches!(*next_tok, Token::Word(_)) {
+                    argv.push(self.word()?);
+                }
+                else if redir_first(next_tok) {
+                    redirects.push(self.redir()?);
+                }
+                else {
+                    break;
+                }
+            }
+        }
+        
 
         return Ok(SimpleCommand { assignments: assg, argv, redirects })
     }
 
     fn pipeline(&mut self) -> Result<Pipeline, &'static str> {
         let mut commands: Vec<SimpleCommand> = Vec::new();
-        if !command_first(self.tokens.peek().unwrap()) {
+        if self.tokens.peek().is_none() || !command_first(self.tokens.peek().unwrap()) {
             return Err("Unexpected Token!");
         }
         let first = self.command()?;
         commands.push(first);
         while let Some(next_token) = self.tokens.peek() && *next_token == Token::Pipe {
             self.consume(Token::Pipe)?;
-            if !command_first(self.tokens.peek().unwrap()) {
+            if self.tokens.peek().is_none() || !command_first(self.tokens.peek().unwrap()) {
                 return Err("Unexpected Token!");
             }
             let next = self.command()?;
@@ -187,7 +219,7 @@ impl Parser  {
             match next_tok {
                 Token::And => {
                     self.consume(Token::And)?;
-                    if !pipeline_first(self.tokens.peek().unwrap()) {
+                    if self.tokens.peek().is_none() || !pipeline_first(self.tokens.peek().unwrap()) {
                         return Err("Unexpected Token!");
                     }
                     let next_pipeline = self.pipeline()?;
@@ -195,7 +227,7 @@ impl Parser  {
                 }
                 Token::Or => {
                     self.consume(Token::Or)?;
-                    if !pipeline_first(self.tokens.peek().unwrap()) {
+                    if self.tokens.peek().is_none() || !pipeline_first(self.tokens.peek().unwrap()) {
                         return Err("Unexpected Token!");
                     }
                     let next_pipeline = self.pipeline()?;
@@ -239,7 +271,7 @@ impl Parser  {
                     }
                     if let Some(and_or_tok) = self.tokens.peek() && and_or_first(and_or_tok)  {
                         commands.push((curr_command, curr_command_foreground));
-                        if !and_or_first(self.tokens.peek().unwrap()) {
+                        if self.tokens.peek().is_none() || !and_or_first(self.tokens.peek().unwrap()) {
                             return Err("Unexpected Token!");
                         }
                         curr_command = self.and_or()?;
