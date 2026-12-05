@@ -27,7 +27,7 @@ fn main() {
         let mut user_in: String = String::new();
         let prompt = format!("{}:{}$ ", username.green(),std::env::current_dir().unwrap().to_str().unwrap().blue()); // shell prompt
         // force buffer flush because sometimes it doesn't do it without \n
-        let _ = io::stdout().flush();
+        //let _ = io::stdout().flush();
         /*io::stdin().read_line(&mut user_in).expect("Failed to read input");*/
 
         let user_in_maybe = input_reader.readline(&prompt);
