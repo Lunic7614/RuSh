@@ -3,6 +3,8 @@ use colored::*;
 use rustyline::error::ReadlineError;
 use rustyline::{DefaultEditor, Result};
 
+use crate::parser::Sequence;
+
 mod lexer;
 mod parser;
 
@@ -60,7 +62,16 @@ fn main() {
             }
         }
         println!("{:?}", tokens);
-        
+        let command_seq: Sequence;
+        match parser::parse(tokens) {
+            Ok(commands) => command_seq = commands,
+            Err(_) => {
+                eprintln!("{}","Improperly Structured command!".red());
+                continue;
+            }
+        }
+        println!("{}", command_seq.items.is_empty());
+
         let in_arr: Vec<&str> = user_in_copy.trim().split(" ").collect();
         match in_arr[0] {
             "cd" => {

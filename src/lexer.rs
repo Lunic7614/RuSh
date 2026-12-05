@@ -1,10 +1,10 @@
 use std::{iter::Peekable, str::Chars};
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Clone)]
 pub enum Quotation{
     None, Single, Double
 }
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Clone)]
 pub enum WordPart {
     Literal(String, Quotation),
     Var(String, Quotation),   

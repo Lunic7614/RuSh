@@ -1,4 +1,4 @@
-use std::{iter::Peekable, slice::Iter, sync::LazyLock};
+use std::{iter::Peekable, slice::Iter, sync::LazyLock, vec::IntoIter};
 
 use crate::lexer::{Token::Semi, *};
 use regex::*;
@@ -20,7 +20,7 @@ use regex::*;
 
 type Word = Vec<WordPart>;            // reuse the lexer's type; unwrap Token::Word in the parser
 
-struct Assignment { name: String, value: Word }
+pub struct Assignment { name: String, value: Word }
 
 const ASSG_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new("[A-Za-z_][A-Za-z0-9_]*=").unwrap()
@@ -42,14 +42,14 @@ fn assg_first(curr_tok: &Token) -> bool {
     false
 }
 
-enum RedirKind { In, Out, Append }
-struct Redirect { kind: RedirKind, target: Word }
+pub enum RedirKind { In, Out, Append }
+pub struct Redirect { kind: RedirKind, target: Word }
 
 fn redir_first(curr_tok: &Token) -> bool {
     return matches!(curr_tok, Token::RedirIn) || matches!(curr_tok, Token::RedirOut) || matches!(curr_tok, Token::RedirAppend);
 }
 
-struct SimpleCommand {
+pub struct SimpleCommand {
     assignments: Vec<Assignment>,
     argv: Vec<Word>,                  // argv[0] is the command name (may be empty if assignments only)
     redirects: Vec<Redirect>,
@@ -60,28 +60,28 @@ fn command_first(curr_tok: &Token) -> bool {
     return matches!(curr_tok, Token::Word(_)) || redir_first(curr_tok);
 }
 
-struct Pipeline { commands: Vec<SimpleCommand> }          // at least one
+pub struct Pipeline { commands: Vec<SimpleCommand> }          // at least one
 
 fn pipeline_first(curr_tok: &Token) -> bool {
     return command_first(curr_tok);
 }
 
 enum AndOrOp { And, Or }
-struct AndOr { first: Pipeline, rest: Vec<(AndOrOp, Pipeline)> }
+pub struct AndOr { first: Pipeline, rest: Vec<(AndOrOp, Pipeline)> }
 
 fn and_or_first(curr_tok: &Token) -> bool {
     return pipeline_first(curr_tok);
 }
 
-struct Sequence { items: Vec<(AndOr, bool)> }             // bool = run in background
+pub struct Sequence { pub items: Vec<(AndOr, bool)> }             // bool = run in background
 
-struct Parser<'a> {
-    tokens: Peekable<Iter<'a,Token>>
+struct Parser {
+    tokens: Peekable<IntoIter<Token>>
 }
 
-impl<'a> Parser <'a> {
-    fn new(toks: &'a Vec<Token>) -> Self {
-        Parser { tokens: toks.iter().peekable() }
+impl Parser  {
+    fn new(toks: Vec<Token>) -> Self {
+        Parser { tokens: toks.into_iter().peekable() }
     }
     
     fn consume(&mut self, expected_token: Token) -> Result<(), &'static str> {
@@ -103,7 +103,21 @@ impl<'a> Parser <'a> {
             // variable name will always be before the equal sign in the same wordpart,
             // but the value associated with it will be anything in the same wordpart after the equal
             // concatenated with the rest of the word
-            
+            if let WordPart::Literal(ref first_str, _) = part_vec[0] {
+                let first_str_split:Vec<&str> = first_str.split("=").collect();
+                let var_name = first_str_split[0].to_string();
+                let mut value_vec: Vec<WordPart> = Vec::new();
+                if first_str_split.len() > 1 {
+                    value_vec.push(WordPart::Literal(first_str_split[1].to_string(), Quotation::None));
+                }
+                for i in 1..part_vec.len() {
+                    value_vec.push(part_vec[i].clone());
+                }
+                Ok(Assignment { name: var_name, value: value_vec })
+            }
+            else {
+                Err("Impossible! Nobody's ever been able to summon him!")
+            }
         }
         else {
             Err("Impossible! Nobody's ever been able to summon him!")
@@ -135,14 +149,7 @@ impl<'a> Parser <'a> {
             assg.push(self.assg()?);
         }
         while let Some(next_tok) = self.tokens.peek() && matches!(next_tok, Token::Word(_)) {
-            /*let Token::Word(parts) = self.tokens.next().unwrap() else { return Err("this should not happen"); };
-            argv.push(Word(parts));*/
-            /*match next_tok {
-                Token::Word(parts) => {
-                    argv.push(parts);
-                }
-                _ => {return Err("Impossible! Nobody's ever been able to summon him!")}
-            }*/
+            argv.push(self.word()?);
         }
         while let Some(next_tok) = self.tokens.peek() && redir_first(next_tok) {
             redirects.push(self.redir()?);
@@ -158,8 +165,8 @@ impl<'a> Parser <'a> {
         }
         let first = self.command()?;
         commands.push(first);
-        while let Some(next_tok) = self.tokens.peek() {
-            self.consume(Token::Pipe);
+        while self.tokens.peek().is_some() {
+            self.consume(Token::Pipe)?;
             if !command_first(self.tokens.peek().unwrap()) {
                 return Err("Unexpected Token!");
             }
@@ -179,7 +186,7 @@ impl<'a> Parser <'a> {
         while let Some(next_tok) = self.tokens.peek() {
             match next_tok {
                 Token::And => {
-                    self.consume(Token::And);
+                    self.consume(Token::And)?;
                     if !pipeline_first(self.tokens.peek().unwrap()) {
                         return Err("Unexpected Token!");
                     }
@@ -187,7 +194,7 @@ impl<'a> Parser <'a> {
                     rest.push((AndOrOp::And, next_pipeline));
                 }
                 Token::Or => {
-                    self.consume(Token::Or);
+                    self.consume(Token::Or)?;
                     if !pipeline_first(self.tokens.peek().unwrap()) {
                         return Err("Unexpected Token!");
                     }
@@ -219,18 +226,18 @@ impl<'a> Parser <'a> {
                 Some(ground_op) => {
                     match ground_op {
                         Token::Semi => {
-                            self.consume(Token::Semi);
+                            self.consume(Token::Semi)?;
                             curr_command_foreground = true;
                         },
                         Token::Amp => {
-                            self.consume(Token::Amp);
+                            self.consume(Token::Amp)?;
                             curr_command_foreground = false;
                         }
                         _ => {
                             return Err("Unexpected Token!");
                         }
                     }
-                    if let Some(and_or_tok) = self.tokens.peek() && and_or_first(*and_or_tok)  {
+                    if let Some(and_or_tok) = self.tokens.peek() && and_or_first(and_or_tok)  {
                         commands.push((curr_command, curr_command_foreground));
                         if !and_or_first(self.tokens.peek().unwrap()) {
                             return Err("Unexpected Token!");
@@ -252,6 +259,6 @@ impl<'a> Parser <'a> {
 }
 
 pub fn parse(tokens: Vec<Token>) -> Result<Sequence, &'static str>{
-    let mut parser: Parser = Parser::new(&tokens);
+    let mut parser: Parser = Parser::new(tokens);
     return parser.sequence();
 }
