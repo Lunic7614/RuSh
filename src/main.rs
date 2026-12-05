@@ -1,7 +1,7 @@
-use std::{env, eprintln, io::{self, Write}, print, println, process::*, todo, format};
+use std::{env, eprintln, println, process::*, format};
 use colored::*;
 use rustyline::error::ReadlineError;
-use rustyline::{DefaultEditor, Result};
+use rustyline::{DefaultEditor};
 
 use crate::parser::Sequence;
 
@@ -35,14 +35,14 @@ fn main() {
         let user_in_maybe = input_reader.readline(&prompt);
         match user_in_maybe {
             Ok(curr_line) => {
-                input_reader.add_history_entry(curr_line.as_str());
+                let _ = input_reader.add_history_entry(curr_line.as_str());
                 user_in.push_str(curr_line.as_str());
             }
             Err(ReadlineError::Eof) => {
                 println!("logout");
                 exit(0);
             }
-            Err(err) => {
+            Err(_) => {
                 eprintln!("uh oh");
                 continue;
             }
@@ -79,7 +79,10 @@ fn main() {
                     println!("{}", "ERROR: cd Can Only Accept One Parameter!".red());
                 }
                 else {
-                    env::set_current_dir(in_arr[1]);
+                    match env::set_current_dir(in_arr[1]) {
+                        Ok(_) => {},
+                        Err(_) => eprintln!("{}", "Uh oh! Unable to change directories!".red()),
+                    }
                 }
             }
             "exit" => {
