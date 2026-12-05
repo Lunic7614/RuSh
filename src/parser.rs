@@ -1,6 +1,6 @@
-use std::{iter::Peekable, slice::Iter, sync::LazyLock, vec::IntoIter};
+use std::{iter::Peekable, sync::LazyLock, vec::IntoIter};
 
-use crate::lexer::{Token::Semi, *};
+use crate::lexer::{*};
 use regex::*;
 
 /**
@@ -22,8 +22,8 @@ type Word = Vec<WordPart>;            // reuse the lexer's type; unwrap Token::W
 
 pub struct Assignment { name: String, value: Word }
 
-const ASSG_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new("[A-Za-z_][A-Za-z0-9_]*=").unwrap()
+static ASSG_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new("^[A-Za-z_][A-Za-z0-9_]*=").unwrap()
 });
 
 // this one needs to be special since technically WORD is the only element in assignment's first set
@@ -73,7 +73,7 @@ fn and_or_first(curr_tok: &Token) -> bool {
     return pipeline_first(curr_tok);
 }
 
-pub struct Sequence { pub items: Vec<(AndOr, bool)> }             // bool = run in background
+pub struct Sequence { pub items: Vec<(AndOr, bool)> }             // bool = run in foreground
 
 struct Parser {
     tokens: Peekable<IntoIter<Token>>
@@ -85,7 +85,7 @@ impl Parser  {
     }
     
     fn consume(&mut self, expected_token: Token) -> Result<(), &'static str> {
-        if !matches!(self.tokens.next(), expected_token) {
+        if self.tokens.next().unwrap() != expected_token {
             return Err("Bad Token!")
         }
         Ok(())
@@ -104,11 +104,11 @@ impl Parser  {
             // but the value associated with it will be anything in the same wordpart after the equal
             // concatenated with the rest of the word
             if let WordPart::Literal(ref first_str, _) = part_vec[0] {
-                let first_str_split:Vec<&str> = first_str.split("=").collect();
-                let var_name = first_str_split[0].to_string();
+                let first_str_split = first_str.split_once("=").unwrap();
+                let var_name = first_str_split.0.to_string();
                 let mut value_vec: Vec<WordPart> = Vec::new();
-                if first_str_split.len() > 1 {
-                    value_vec.push(WordPart::Literal(first_str_split[1].to_string(), Quotation::None));
+                if !first_str_split.1.is_empty() {
+                    value_vec.push(WordPart::Literal(first_str_split.1.to_string(), Quotation::None));
                 }
                 for i in 1..part_vec.len() {
                     value_vec.push(part_vec[i].clone());
@@ -165,7 +165,7 @@ impl Parser  {
         }
         let first = self.command()?;
         commands.push(first);
-        while self.tokens.peek().is_some() {
+        while let Some(next_token) = self.tokens.peek() && *next_token == Token::Pipe {
             self.consume(Token::Pipe)?;
             if !command_first(self.tokens.peek().unwrap()) {
                 return Err("Unexpected Token!");
@@ -202,7 +202,7 @@ impl Parser  {
                     rest.push((AndOrOp::Or, next_pipeline));
                 }
                 _ => {
-                    return Err("Unexpected Token!");
+                    break;
                 }
             }
         }
