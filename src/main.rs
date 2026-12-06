@@ -28,6 +28,15 @@ fn main() {
     let username = get_prompt_username();
     let mut exec: Executor = Executor::new();
     //let variables: HashMap<String, String> = HashMap::new();  // for later
+    // handler intentionally blank. This basically ignores ctrl+c on the shell itself (since RustyLine handles it for us)
+    // but still passes the signal to a running child and terminates it.
+    match ctrlc::set_handler(||{}) {
+        Ok(_) => {}
+        Err(_) => {
+            eprintln!("{}","Unable to setup Ctrl+C signal handler!".red());
+            eprintln!("{}","Aborting RuSh!".red())
+        }
+    }
     loop {
         let mut user_in: String = String::new();
         let prompt = format!("{}:{}$ ", username.green(),std::env::current_dir().unwrap().to_str().unwrap().blue()); // shell prompt

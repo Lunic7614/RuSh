@@ -223,6 +223,7 @@ impl Executor {
         let mut curr_children: Vec<Child> = Vec::new(); // only for this current run. Need the ability to distinguish for running foreground jobs
         // only background jobs go on the waiting_processes Vec
         let mut prev_stdout: Option<ChildStdout> = None;
+        let mut last_failed = false;
 
         for (i, (stage, simple)) in commands.into_iter().zip(&pipeline.commands).enumerate() {
             let Some(mut cmd) = stage else {
@@ -250,6 +251,7 @@ impl Executor {
                 Err(_) => {
                     eprintln!("Command not found"); //hate that I have to do this in the backend.
                     self.variables.insert("?".to_owned(), Variable { value: "127".to_owned(), env_var: false });
+                    if i == last {last_failed=true}
                 }
             }            
         }
@@ -268,6 +270,9 @@ impl Executor {
                         out = Err("Child not running?!");
                     }
                 }
+            }
+            if last_failed {
+                self.variables.insert("?".to_owned(), Variable { value: "127".to_owned(), env_var: false });
             }
         }
         else {
