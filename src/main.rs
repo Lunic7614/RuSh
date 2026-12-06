@@ -52,7 +52,7 @@ fn main() {
         }
 
 
-        let user_in_copy = user_in.clone(); // needed to keep the basic prototype running. WILL BE REMOVED LATER
+        //let user_in_copy = user_in.clone(); // needed to keep the basic prototype running. WILL BE REMOVED LATER
 
         
         let tokens: Vec<lexer::Token>;
@@ -64,7 +64,7 @@ fn main() {
                 continue;
             }
         }
-        println!("{:?}", tokens);
+        //println!("{:?}", tokens);
         let command_seq: Sequence;
         match parser::parse(tokens) {
             Ok(commands) => command_seq = commands,
@@ -73,7 +73,7 @@ fn main() {
                 continue;
             }
         }
-        println!("{:?}", command_seq.items);
+        //println!("{:?}", command_seq.items);
 
         match exec.run(command_seq) {
             Ok(_) => {}
@@ -82,9 +82,9 @@ fn main() {
             }
         }
 
-        let in_arr: Vec<&str> = user_in_copy.trim().split(" ").collect();
+        /*let in_arr: Vec<&str> = user_in_copy.trim().split(" ").collect();
         match in_arr[0] {
-            /*"cd" => {
+            "cd" => {
                 if in_arr.len() != 2 {
                     println!("{}", "ERROR: cd Can Only Accept One Parameter!".red());
                 }
@@ -98,7 +98,7 @@ fn main() {
             "exit" => {
                 println!("logout");
                 exit(0);
-            }*/
+            }
             _ => {
                 let mut test = Command::new(in_arr[0]);
                 for i in 1..in_arr.len() {
@@ -110,6 +110,6 @@ fn main() {
                     Err(error) => {eprintln!("{}\n{}","Failed to start process!".red(), error.to_string().red())},
                 }
             }
-        }
+        }*/
     }
 }

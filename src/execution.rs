@@ -1,4 +1,4 @@
-use std::{collections::{HashMap, HashSet}, env, process::*, sync::LazyLock};
+use std::{collections::{HashMap, HashSet}, env, process::*};
 
 use crate::{lexer::WordPart, parser::*};
 
@@ -19,18 +19,18 @@ impl Executor {
     }
 
     // ironically does not set the assignments
-    fn assignment_set(&mut self, assignments: Vec<Assignment>) -> Result<HashSet<(String, String)>, &'static str> {
+    fn assignment_set(&mut self, assignments: &Vec<Assignment>) -> Result<HashSet<(String, String)>, &'static str> {
         let mut set = HashSet::new(); // why did I do this instead of just a hashmap? don't ask idk
         for assignment in assignments {
-            let name = assignment.name;
-            let value: String = self.parse_word(assignment.value)?;
+            let name = assignment.name.clone();
+            let value: String = self.parse_word(assignment.value.clone());
             set.insert((name, value));
         }
 
         Ok(set)
     }
 
-    fn parse_word(&mut self, word: Word) -> Result<String, &'static str>{
+    fn parse_word(&mut self, word: Word) -> String{
         let mut parsed_word: String = String::new();
         for part in word {
             match part {
@@ -43,18 +43,18 @@ impl Executor {
                             parsed_word.push_str(var_val);
                         }
                         None => {
-                            return Err("Variable does not exist!");
+                            // don't push anything if the variable doesn't exist
                         }
                     } 
                 }
             }
         }
-        Ok(parsed_word)
+        parsed_word
     }
 
     fn is_builtin_command(&mut self, command: &SimpleCommand) -> Result<bool, &'static str> {
         if command.argv.len() > 0 {
-            let command_name: String = self.parse_word(command.argv[0].clone())?;
+            let command_name: String = self.parse_word(command.argv[0].clone());
             // would have prefered to do this the right way with an array of constants but Rust was being an ass about it
             // so I guess we'll have to do it the dumb way
             Ok(command_name.eq("cd") || command_name.eq("exit"))
@@ -63,13 +63,13 @@ impl Executor {
     }
 
     fn run_builtin_command(&mut self, builtin: &SimpleCommand) -> Result<(), &'static str> {
-        match self.parse_word(builtin.argv[0].clone())?.as_str() {
+        match self.parse_word(builtin.argv[0].clone()).as_str() {
             "cd" => {
                 if builtin.argv.len() != 2 {
                     return Err("ERROR: cd Can Only Accept One Parameter!");
                 }
                 else {
-                    match env::set_current_dir(self.parse_word(builtin.argv[1].clone())?) {
+                    match env::set_current_dir(self.parse_word(builtin.argv[1].clone())) {
                         Ok(_) => {Ok(())},
                         Err(_) => return Err("Uh oh! Unable to change directories!"),
                     }
@@ -85,17 +85,64 @@ impl Executor {
         }
     }
 
+    fn create_command(&mut self, command: &SimpleCommand) -> Result<Command, &'static str> {
+        if command.argv.len() == 0 {
+            Err("No command being called!")
+        }
+        else {
+            let mut out_command = Command::new(self.parse_word(command.argv[0].clone()));
+            for i in 1..command.argv.len() {
+                out_command.arg(self.parse_word(command.argv[i].clone()));
+            }
+            // assignments paired with a command are treated as environment variables for that command
+            let env_vars = self.assignment_set(&command.assignments)?;
+            for (var, val) in env_vars{
+                out_command.env(var, val);
+            }
+            Ok(out_command)
+        }
+    }
+
     fn pipeline(&mut self, pipeline: Pipeline, foreground: bool) -> Result<(), &'static str> {
         // the nice thing is that builtins only run if they're the first thing
         // if they're in the middle of a pipe sequence, they're just ignored (sort of)
-        if pipeline.commands.len() == 1 && self.is_builtin_command(&pipeline.commands[0])? {
-            return self.run_builtin_command(&pipeline.commands[0]);
+        if pipeline.commands.len() == 1 {
+            if pipeline.commands[0].argv.len() == 0 {
+                // assignment statements only change the variables "symbol table" if they aren't associated with a command or pipeline
+                // i.e yes=no | less will NOT assing the value "no"  to the variable $yes
+                let assign_set = self.assignment_set(&pipeline.commands[0].assignments)?;
+                for (var_name, value) in assign_set {
+                    self.variables.insert(var_name, value);
+                }
+                self.variables.insert("?".to_owned(), "0".to_owned()); // assignment statements have exit code 0
+                return Ok(())
+            }
+            else if self.is_builtin_command(&pipeline.commands[0])? {
+                return self.run_builtin_command(&pipeline.commands[0]);
+            }
         }
 
         let mut commands: Vec<Command> = Vec::new();
+        let mut indices_to_skip: Vec<usize> = Vec::new(); // so we don't have to run is_builtin_command again in our second pass
+        // handle the first command first to setup proper pipe chain
+        commands.push(self.create_command(&pipeline.commands[0])?);
+
+        /*for i in 1..pipeline.commands.len() {
+            if !self.is_builtin_command(&pipeline.commands[i])? {
+                commands.push(self.create_command(&pipeline.commands[i])?);
+            }
+            else {indices_to_skip.push(i);}
+        }*/
         
-        for i in 0..pipeline.commands.len() {
-            
+
+        if foreground {
+            match commands[0].status() {
+                Ok(_) => {}
+                Err(_) => {return Err("Command not found!")}
+            }
+        }
+        else {
+
         }
 
         Ok(())
