@@ -19,10 +19,12 @@ use regex::*;
  *                                       AST NODES                                                    *
  *****************************************************************************************************/
 
+pub(crate) 
+
 type Word = Vec<WordPart>;            // reuse the lexer's type; unwrap Token::Word in the parser
 
 #[derive(Debug, PartialEq)]
-pub struct Assignment { name: String, value: Word }
+pub struct Assignment { pub name: String, pub value: Word }
 
 static ASSG_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new("^[A-Za-z_][A-Za-z0-9_]*=").unwrap()
@@ -48,7 +50,7 @@ fn assg_first(curr_tok: &Token) -> bool {
 pub enum RedirKind { In, Out, Append }
 
 #[derive(Debug, PartialEq)]
-pub struct Redirect { kind: RedirKind, target: Word }
+pub struct Redirect { pub kind: RedirKind, pub target: Word }
 
 fn redir_first(curr_tok: &Token) -> bool {
     return matches!(curr_tok, Token::RedirIn) || matches!(curr_tok, Token::RedirOut) || matches!(curr_tok, Token::RedirAppend);
@@ -56,9 +58,9 @@ fn redir_first(curr_tok: &Token) -> bool {
 
 #[derive(Debug, PartialEq)]
 pub struct SimpleCommand {
-    assignments: Vec<Assignment>,
-    argv: Vec<Word>,                  // argv[0] is the command name (may be empty if assignments only)
-    redirects: Vec<Redirect>,
+    pub assignments: Vec<Assignment>,
+    pub argv: Vec<Word>,                  // argv[0] is the command name (may be empty if assignments only)
+    pub redirects: Vec<Redirect>,
 }
 
 // technically don't need to call assg_first since that's a superset of curr_tok being a Word
@@ -67,17 +69,17 @@ fn command_first(curr_tok: &Token) -> bool {
 }
 
 #[derive(Debug, PartialEq)]
-pub struct Pipeline { commands: Vec<SimpleCommand> }          // at least one
+pub struct Pipeline { pub commands: Vec<SimpleCommand> }          // at least one
 
 fn pipeline_first(curr_tok: &Token) -> bool {
     return command_first(curr_tok);
 }
 
 #[derive(Debug, PartialEq)]
-enum AndOrOp { And, Or }
+pub enum AndOrOp { And, Or }
 
 #[derive(Debug, PartialEq)]
-pub struct AndOr { first: Pipeline, rest: Vec<(AndOrOp, Pipeline)> }
+pub struct AndOr { pub first: Pipeline, pub rest: Vec<(AndOrOp, Pipeline)> }
 
 fn and_or_first(curr_tok: &Token) -> bool {
     return pipeline_first(curr_tok);
