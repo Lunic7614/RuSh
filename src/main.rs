@@ -3,10 +3,12 @@ use colored::*;
 use rustyline::error::ReadlineError;
 use rustyline::{DefaultEditor};
 
+use crate::execution::Executor;
 use crate::parser::Sequence;
 
 mod lexer;
 mod parser;
+mod execution;
 
 fn get_prompt_username() -> String {
     env::var("USER")
@@ -24,6 +26,7 @@ fn main() {
     }
     //let cli_args: Vec<String> = env::args().collect();    // for later
     let username = get_prompt_username();
+    let mut exec: Executor = Executor::new();
     //let variables: HashMap<String, String> = HashMap::new();  // for later
     loop {
         let mut user_in: String = String::new();
@@ -70,7 +73,9 @@ fn main() {
                 continue;
             }
         }
-        println!("{}", command_seq.items.is_empty());
+        println!("{:?}", command_seq.items);
+
+        exec.run(command_seq);
 
         let in_arr: Vec<&str> = user_in_copy.trim().split(" ").collect();
         match in_arr[0] {
