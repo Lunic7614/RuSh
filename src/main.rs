@@ -75,11 +75,16 @@ fn main() {
         }
         println!("{:?}", command_seq.items);
 
-        exec.run(command_seq);
+        match exec.run(command_seq) {
+            Ok(_) => {}
+            Err(string) => {
+                eprintln!("{}", string.red())
+            }
+        }
 
         let in_arr: Vec<&str> = user_in_copy.trim().split(" ").collect();
         match in_arr[0] {
-            "cd" => {
+            /*"cd" => {
                 if in_arr.len() != 2 {
                     println!("{}", "ERROR: cd Can Only Accept One Parameter!".red());
                 }
@@ -93,7 +98,7 @@ fn main() {
             "exit" => {
                 println!("logout");
                 exit(0);
-            }
+            }*/
             _ => {
                 let mut test = Command::new(in_arr[0]);
                 for i in 1..in_arr.len() {
