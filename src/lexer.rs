@@ -1,30 +1,93 @@
+/**
+ * Module: lexer.rs
+ * Author: Isa Abdulrazaq
+ * Purpose: reads in an input stream of characters and turns them into a sequence of Tokens
+ * Note that the enums are pub (crate)lic as the parser relies on them too.
+ */
+
 use std::{iter::Peekable, str::Chars};
 
+/**
+ * May not have actually been strictly necessary
+ * After writing the rest of the shell I can't think of a place that really made use of this enum
+ * but the idea was that it would mark WordParts (so either literal strings or variables) by their quotation,
+ * as that affects how they are interpreted in some scenarios. Ultimately though, I believe the lexer automtically
+ * handles those scenarios so perhaps this was superfluous
+ * 
+ * The derives are primarily for debugging 
+ */
 #[derive(Debug, PartialEq, Clone)]
-pub enum Quotation{
+pub (crate) enum Quotation{
     None, Single, Double
 }
+
+/**
+ * Describes one segment of what the shell considers a Word.
+ * A word is (in general) a contiguous sequence of characters without a space (unless the space is escaped or within a quote)
+ * i.e the command
+ * echo hello
+ * creates a word called echo and a word called hello.
+ * The reason we split it up into parts is to allow something like
+ * echo "hello $user"
+ * which will have a word for echo and a word for "hello $user", with that word being split between hello and the variable $user
+ */
 #[derive(Debug, PartialEq, Clone)]
-pub enum WordPart {
+pub (crate) enum WordPart {
     Literal(String, Quotation),
     Var(String, Quotation),   
 }
+
+/**
+ * Collection of legal tokens the shell can read in.
+ * Word is detailed about in the description for WordPart.
+ * The rest are rather self explanatory
+ */
 #[derive(Debug, PartialEq)]
-pub enum Token {
+pub (crate) enum Token {
     Word(Vec<WordPart>),
-    Pipe, Semi, And, Or, Amp,
-    RedirIn, RedirOut, RedirAppend,
+    Pipe, Semi, And, Or, Amp, // |, ;, &&, ||, &
+    RedirIn, RedirOut, RedirAppend, // <, >, >>
 }
 
+/**
+ * Struct designed to perform the actual Lexing operations
+ * Not available to external users
+ * Holds an iterator over a sequence of characters.
+ * Note that it does not own the sequence itself, and this isn't allowed to modify them.
+ * Instead it only iterates over them (with a one character lookahead) to determine which tokens to generate
+ */
 struct Lexer<'a> {
     input: Peekable<Chars<'a>>
 }
 
 impl<'a> Lexer<'a> {
+    /**
+     * Constructor, borrows the input string for the lifetime of the object so that it may iterate over it
+     * Arguments:
+     *  user_input - a String which is borrowed for the lifetime of the struct.
+     *  contains the characters we wish to lex into tokens
+     * Returns:
+     *  A new instance of the Lexer struct
+     * No pre/post-conditions
+     */
     fn new(user_input: &'a String) -> Self{
         Lexer {input: user_input.chars().peekable()}
     }
 
+    /**
+     * Determines if the next token to be read in is either a pipe (|) or an or (||)
+     * Does so by looking one character ahead after the first |. If it is another | then it is an or, otherwise it's a pipe.
+     * This lookahead does not consume the next character unless it's an or.
+     * Arguments:
+     *  self -> mutable as we are modifying the Peekable<> iterator by consuming characters
+     * Returns:
+     *  Either a Token::Pipe or a Token::Or
+     * Pre-Conditions:
+     *  Assumes the next character in the input stream is a | 
+     *  Input stream has been initialized to an array of characters
+     * Post-conditions:
+     *  The corresponding number of characters to the token generated have been removed from the Peekable iterator.
+     */
     fn read_pipe_or(&mut self) -> Token{
         self.input.next(); // consume the |
         let next = self.input.peek();
@@ -44,6 +107,20 @@ impl<'a> Lexer<'a> {
         }
     }
 
+    /**
+     * Determines if the next token to be read in is either an ampersand (&) or an and (&&)
+     * Does so by looking one character ahead after the first &. If it is another & then it is an and, otherwise it's a ampersand.
+     * This lookahead does not consume the next character unless it's an or.
+     * Arguments:
+     *  self -> mutable as we are modifying the Peekable<> iterator by consuming characters
+     * Returns:
+     *  Either a Token::Amp or a Token::And
+     * Pre-Conditions:
+     *  Assumes the next character in the input stream is a & 
+     *  Input stream has been initialized to an array of characters
+     * Post-conditions:
+     *  The corresponding number of characters to the token generated have been removed from the Peekable iterator.
+     */
     fn read_amp_and(&mut self) -> Token{
         self.input.next(); // consume the &
         let next = self.input.peek();
@@ -63,6 +140,20 @@ impl<'a> Lexer<'a> {
         }
     }
 
+    /**
+     * Determines if the next token to be read in is either an out (>) or a redirect (>>)
+     * Does so by looking one character ahead after the first >. If it is another > then it is an or, otherwise it's an out.
+     * This lookahead does not consume the next character unless it's an or.
+     * Arguments:
+     *  self -> mutable as we are modifying the Peekable<> iterator by consuming characters
+     * Returns:
+     *  Either a Token::RedirOut or a Token::RedirAppend
+     * Pre-Conditions:
+     *  Assumes the next character in the input stream is a >
+     *  Input stream has been initialized to an array of characters
+     * Post-conditions:
+     *  The corresponding number of characters to the token generated have been removed from the Peekable iterator.
+     */
     fn read_outredirect(&mut self) -> Token{
         self.input.next(); // consume the >
         let next = self.input.peek();
@@ -82,6 +173,22 @@ impl<'a> Lexer<'a> {
         }
     }
 
+    /**
+     * Attempts to read in a singular Word token. Note that this token may not terminate at a space depending on the inclusion of quotations
+     * See the read_single_quote() and read_double_quote() methods. Also captures variables as their own seperate WordPart using read_var()
+     * If an error is detected while attempting to read in a word, this method propagates the error up the call chain
+     * Note that this method itself does not detect any errors.
+     * Arguments:
+     *  self -> mutable as we are modifying the Peekable<> iterator by consuming characters
+     * Returns:
+     *  If no error occurs, returns an Ok(Token::Word) containing the sequence of WordParts read in.
+     *  if an error is detected by one of the submethods this emthod calls, it is propogated using the method_name()? syntax
+     * Pre-Conditions:
+     *  Assumes the next character is the beginning of a legal word. If it isn't, it'll just emit an empty Word which may mess with the parser later
+     *  Input stream has been initialized to an array of characters
+     * Post-Conditions:
+     *  The corresponding number of characters to the token generated have been removed from the Peekable iterator.
+     */
     fn read_word(&mut self) -> Result<Token, &'static str> {
         const NONWORDS: &str = "|<>&;";
         let first = self.input.peek().unwrap(); // safe to unwrap since caller verified it exists
@@ -126,6 +233,24 @@ impl<'a> Lexer<'a> {
         return Ok(Token::Word(parts));            
     }  
 
+    /**
+     * Attempts to read in a Var WordPart. Note that a string of characters is only considered a variable if it begins with $
+     * So for example the statement
+     * abc=xyz
+     * Does NOT contain a variable. It is parsed as an entire literal (see read_word())
+     * Arguments:
+     *  self -> mutable as we are modifying the Peekable<> iterator by consuming characters
+     *  quote_status - the intent was to determine whether the variable should be expanded or not using this.
+     *                 but the way the methods ended up meant that only read_var() and read_double_quote() actually create Vars
+     *                 which means that all Var WordParts correspond to ones that should be expanded. '$VAR' creates a Literal instead (see read_single_quote())
+     * Returns:
+     *  A WordPart::Var containing the name of the variable, excluding the $ prefix.
+     * Pre-Conditions:
+     *  Assumes the next character is the start of a var (therefore is a $)
+     *  Input stream has been initialized to an array of characters
+     * Post-Conditions:
+     *  The corresponding number of characters to the token generated have been removed from the Peekable iterator.
+     */
     fn read_var(&mut self, quote_status: Quotation) -> WordPart {
         self.input.next(); // consume the $
         let next = self.input.peek();
@@ -141,7 +266,7 @@ impl<'a> Lexer<'a> {
             else if next.unwrap().is_numeric() || "?$!#@*-".contains(*next.unwrap()) {
                 WordPart::Var(self.input.next().unwrap().to_string(), quote_status)
             }
-            // maybe implemented braced vars later
+            // maybe implemented braced vars later ${VAR_NAME}
             else {
                 WordPart::Literal("$".to_owned(), quote_status)
             }
@@ -151,6 +276,21 @@ impl<'a> Lexer<'a> {
         }
     }
 
+    /**
+     * Attempts to read in a singly quoted string. Such a string does not support escape characters
+     * and also does not expand variables, so '$VAR' produces the literal '$VAR' rather than emitting whatever value is within var (see execution.rs)
+     * Note that this method does fail if the string is unterminated
+     * Arguments:
+     *  self -> mutable as we are modifying the Peekable<> iterator by consuming characters
+     * Returns:
+     *  a WordPart::Literal containing the entire enquoted string if the quotations actually terminate
+     *  If a closing ' is not found, an error is emitted instead
+     * Pre-Conditions:
+     *  Assumes that the next character in the input stream is a '
+     *  Input stream has been initialized to an array of characters
+     * Post-Conditions:
+     *  The corresponding number of characters to the token generated have been removed from the Peekable iterator.
+     */
     fn read_single_quote(&mut self) -> Result<WordPart, &'static str> {
         self.input.next(); // consume the '
         let mut proper_termination = false; // to verify at the end whether an error should be thrown
@@ -173,6 +313,23 @@ impl<'a> Lexer<'a> {
         }
     }
 
+    /**
+     * Attempts to read a doubly quoted string. Escape characters ARE allowed, and variables need to be read as WordPart::Vars rather than literals
+     * Therefore will end up calling read_var() if it encounter one UNLESS the $ has been escaped. This is to expand the vars later in execution
+     * Note that this method does fail if the string is unterminated
+     * Arguments:
+     *  self -> mutable as we are modifying the Peekable<> iterator by consuming characters
+     * Returns:
+     *  A Vec<WordPart> containing the entire enquoted string. Why a Vec<WordPart> rather than just one WordPart or a whole Word?
+     *  We can have multiple WordParts in the event a variable is in the string - i.e "abc$VAR" is 2 WordParts
+     *  and it may be part of a larger Word if it doesn't - i.e xyz="a b c" is one Word
+     *  If a closing " is not found, an error is emitted instead
+     * Pre-Conditions:
+     *  Assumes that the next character in the input stream is a "
+     *  Input stream has been initialized to an array of characters
+     * Post-Conditions:
+     *  The corresponding number of characters to the token generated have been removed from the Peekable iterator.
+     */
     fn read_double_quote(&mut self) -> Result<Vec<WordPart>, &'static str> {
         self.input.next(); // consume the "
         let mut proper_termination = false; // to verify at the end whether an error should be thrown
@@ -230,6 +387,17 @@ impl<'a> Lexer<'a> {
     }
 }
 
+/**
+ * The only user-facing component of this module (that isn't the enums utilized by the parser).
+ * Simple interface idea - provide a String, the method returns a corresponding Vec<Token> for it.
+ * If the string fails to be turned into a Vec<Token> for whatever reason (i.e unterminated strings),
+ * propogate the error up to the caller for them to handle it however they'd like.
+ * Arguments:
+ *  curr_line - the sequence of characters we wish to lex. We borrow them to create an iterator which is passed to the Lexer struct
+ * Returns:
+ *  Either the sequence of Tokens associated with the strings, or an associated error
+ * No Pre/Post-conditions.
+ */
 pub fn lex(curr_line: String) -> Result<Vec<Token>, &'static str> {
     let mut tokens:Vec<Token> = Vec::new();
     let mut lexer: Lexer = Lexer::new(&curr_line);

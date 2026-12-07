@@ -1,5 +1,14 @@
 # RuSh
-A simple Shell written in Rust
+A simple interactive Shell written in Rust
+
+## Supported Features
+- Basic command execution
+- Bariable assignment and expansion
+- Setting of environment variables
+- Simple redirects
+- Pipes between programs
+- && and || between pipelines to control execution flow
+- Foreground and background (but no process group based job control)
 
 ## AI Usage Disclaimer
 Generative AI was used in the development of this project for:
@@ -8,4 +17,8 @@ Generative AI was used in the development of this project for:
 - Basic code assistance inquiries
 - Test case generation
 
-The only AI generated code that runs in the executable version of the program is its suggestions for the layout of some of the structs and enums. All other code is handwritten.
+The majority of the code is handwritten. Entirely AI-Generated code blocks are labelled appropriately.
+
+
+## Author
+Isa Abdulrazaq

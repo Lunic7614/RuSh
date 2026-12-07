@@ -1,3 +1,24 @@
+/**
+ * Module: parser.rs
+ * Author: Isa Abdulrazaq
+ * Purpose: A simple recursive descent parser for the subset of shell features RuSh currently supports.
+ *          These features include command (program) invocations, redirects (but no stderr redirects yet),
+ *          Pipes, variables (assignment and usage), boolean operator based execution (&& and ||),
+ *          and running jobs in the background.
+ *          See execution.rs for more details on the actual execution of these features
+ *          The associated grammar is presented below
+ *          This module generates an Abstract Syntax Tree based off the grammar.
+ * Side note: All the fields here are public by design. It's more idiomatic in Rust for structs to have public fields
+ * rather than getters. Also, they are specifically crate public, which means they are only accessible by code in this "crate"
+ * Behaves similarly to Java's package-level access specifier. For the purposes of this project, it's no different than just leaving them public
+ * But if this were to be imported as a library by another project (for example), the pub (crate) fields would not be accessible to that project.
+ * 
+ * A note to those unfamiliar with parser design: First set refers to the set of legal tokens that can be the first token when expanding out a grammar rule.
+ * i.e the grammar rule
+ * A := aAb | empty_string
+ * will have its first set be {a, empty_string} as those are the two legal first characters.
+ */
+
 use std::{iter::Peekable, sync::LazyLock, vec::IntoIter};
 
 use crate::lexer::{*};
@@ -19,19 +40,31 @@ use regex::*;
  *                                       AST NODES                                                    *
  *****************************************************************************************************/
 
-pub(crate) 
+pub (crate) type Word = Vec<WordPart>;            // reuse the lexer's type; unwrap Token::Word in the parser
 
-type Word = Vec<WordPart>;            // reuse the lexer's type; unwrap Token::Word in the parser
-
+/**
+ * Handles a singular assignment statement of the form name=value
+ * Note that value is a word here as you can assign quoted strings or literals followed by variables as part of the value
+ * i.e abc="x y z"$other_var
+ */
 #[derive(Debug, PartialEq)]
-pub struct Assignment { pub name: String, pub value: Word }
+pub (crate) struct Assignment { pub (crate) name: String, pub (crate) value: Word }
 
+// Regular expression used to determine if a string is an assignment statement
+// essentially is asking for a valid identifier followed by an equal sign. What's after the equal sign is irrelevant
 static ASSG_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new("^[A-Za-z_][A-Za-z0-9_]*=").unwrap()
 });
 
-// this one needs to be special since technically WORD is the only element in assignment's first set
-// but it only holds if there's an equal sign in the word (remember, the entire assginment statement is technically a word)
+/**
+ * Determines if a token is in ASSIGNMENT_WORD's First set
+ * this one needs to be special since technically WORD is the only element in assignment's first set
+ * but it only holds if there's an equal sign in the word (remember, the entire assginment statement is technically a word)
+ * Arguments:
+ *  curr_tok -> a borrowed reference to the next token on the token stream
+ * Returns:
+ *  true if the token is in ASSIGNMENT_WORD's First set (and thus the parser should enter the assignment rule's parse function)
+ */
 fn assg_first(curr_tok: &Token) -> bool {
     if let Token::Word(part_vec) = curr_tok{
         // testing in bash reveals that it only checks if the first WordPart has an equal sign
@@ -46,57 +79,141 @@ fn assg_first(curr_tok: &Token) -> bool {
     false
 }
 
+/**
+ * Relatively self explanatory. Used by the Redirect struct to mark which direction the redirct is going in
+ */
 #[derive(Debug, PartialEq)]
-pub enum RedirKind { In, Out, Append }
+pub (crate) enum RedirKind { In, Out, Append }
 
+/**
+ * The AST node for a redirect. Points to where the redirect (either on stdin or stdout)
+ * should point to. Target is a word as the target of the redirect can be declared with a variable, quoted string, or combination of those two and literals.
+ */
 #[derive(Debug, PartialEq)]
-pub struct Redirect { pub kind: RedirKind, pub target: Word }
+pub (crate) struct Redirect { pub (crate) kind: RedirKind, pub (crate) target: Word }
 
+/**
+ * Helper method that determines if a token is in Redirect's first set
+ * Arguments:
+ *  curr_tok -> a borrowed reference to the next token on the token stream
+ * Returns:
+ *  True if curr_tok in Redirect's First set.
+ */
 fn redir_first(curr_tok: &Token) -> bool {
     return matches!(curr_tok, Token::RedirIn) || matches!(curr_tok, Token::RedirOut) || matches!(curr_tok, Token::RedirAppend);
 }
 
+/**
+ * The AST node for a singular command (no pipes, logical operations or foreground/background rules).
+ * A command can have multiple assignments, hence the Vec<Assignment>
+ * It can also have multiple redirects, hence the Vec for that too.
+ * Argv is simply the command name (if any) and it's arguments.
+ */
 #[derive(Debug, PartialEq)]
-pub struct SimpleCommand {
-    pub assignments: Vec<Assignment>,
-    pub argv: Vec<Word>,                  // argv[0] is the command name (may be empty if assignments only)
-    pub redirects: Vec<Redirect>,
+pub (crate) struct SimpleCommand {
+    pub (crate) assignments: Vec<Assignment>,
+    pub (crate) argv: Vec<Word>,                  // argv[0] is the command name (may be empty if assignments only)
+    pub (crate) redirects: Vec<Redirect>,
 }
 
-// technically don't need to call assg_first since that's a superset of curr_tok being a Word
+/**
+ * Helper method that determines if a token is in commmand's (SimpleCommand) First set.
+ * technically don't need to call assg_first since that's a superset of curr_tok being a Word
+ * Arguments:
+ *  curr_tok -> a borrowed reference to the next token on the token stream
+ * Returns:
+ *  True if curr_tok in command's First set.
+ */
 fn command_first(curr_tok: &Token) -> bool {
     return matches!(curr_tok, Token::Word(_)) || redir_first(curr_tok);
 }
 
+/**
+ * The AST node for a pipeline. A pipeline is really just a sequence of commands, with the input of one being 
+ * the output of the previous. That part is handled by the executor, so all we need here is a Vec of SimpleCommands
+ */
 #[derive(Debug, PartialEq)]
-pub struct Pipeline { pub commands: Vec<SimpleCommand> }          // at least one
+pub (crate) struct Pipeline { pub (crate) commands: Vec<SimpleCommand> }          // at least one
 
+/**
+ * Helper method that determines if a token is in Pipeline's first set
+ * Arguments:
+ *  curr_tok -> a borrowed reference to the next token on the token stream
+ * Returns:
+ *  True if curr_tok in Pipeline's First set.
+ */
 fn pipeline_first(curr_tok: &Token) -> bool {
     return command_first(curr_tok);
 }
 
+/**
+ * Why not reuse the Tokens? Because that has a wider scope
+ * here we only care about which of the two logical operators is associated with a pipeline
+ * so that the executor knows whether to run it based on the previous pipeline's exit code
+ */
 #[derive(Debug, PartialEq)]
-pub enum AndOrOp { And, Or }
+pub (crate) enum AndOrOp { And, Or }
 
+/**
+ * The AST node for the and_or rule, which is what supports boolean operation based command execution.
+ * i.e cmd1 && cmd2 only runs cmd2 if cmd1 returns 0 (exits successfuly)
+ * || does the opposite.
+ * Note that since we can have a legal input for the parser just be cmd1, the rest of the commands and their ops
+ * are in a seperate vector as Op,Pipeline tuples but the first must be on its own as it cannot be null.
+ */
 #[derive(Debug, PartialEq)]
-pub struct AndOr { pub first: Pipeline, pub rest: Vec<(AndOrOp, Pipeline)> }
+pub (crate) struct AndOr { pub (crate) first: Pipeline, pub (crate) rest: Vec<(AndOrOp, Pipeline)> }
 
+/**
+ * Helper method that determines if a token is in AndOr's first set
+ * Arguments:
+ *  curr_tok -> a borrowed reference to the next token on the token stream
+ * Returns:
+ *  True if curr_tok in AndOr's First set.
+ */
 fn and_or_first(curr_tok: &Token) -> bool {
     return pipeline_first(curr_tok);
 }
 
+/**
+ * A Sequence is just a collection of AndOr's along with an indicator as to whether to run them in the foreground or not
+ */
 #[derive(Debug, PartialEq)]
-pub struct Sequence { pub items: Vec<(AndOr, bool)> }             // bool = run in foreground
+pub (crate) struct Sequence { pub (crate) items: Vec<(AndOr, bool)> }             // bool = run in foreground
 
+/**
+ * Very similar to the design philosophy behind lexer.rs's Lexer struct,
+ * we have a Peekable iterator over a sequence of tokens.
+ * Thus this parser is LL(1) - one token lookahead.
+ * The user does not utilize the parser struct itself and instead simply calls the module's parse() function.
+ */
 struct Parser {
     tokens: Peekable<IntoIter<Token>>
 }
 
 impl Parser  {
+    /**
+     * Constructor, unlike Lexer, takes ownership over the Vec<Token> (thus it cannot be re-accessed by the caller).
+     * Arguments:
+     *  toks - a Vector of tokens which will be parsed and turned into a corresponding AST
+     * Returns:
+     *  A new instance of the Parser struct
+     * No pre/post-conditions
+     */
     fn new(toks: Vec<Token>) -> Self {
         Parser { tokens: toks.into_iter().peekable() }
     }
     
+    /**
+     * Simple helper method to consume the next token in the sequence
+     * Throws an error if it does not match the expected token type
+     * Arguments:
+     *  self -> mutable as we are modifying the Peekable<> iterator by consuming tokens
+     *  expected_token - The type of token that should be seen after calling tokens.next()
+     * Returns:
+     *  Nothing if the tokens match
+     *  An Error if they do not
+     */
     fn consume(&mut self, expected_token: Token) -> Result<(), &'static str> {
         if self.tokens.next().unwrap() != expected_token {
             return Err("Bad Token!")
@@ -104,6 +221,16 @@ impl Parser  {
         Ok(())
     }
 
+    /**
+     * Parse rule for a single word. This is effectively a terminal in our grammar, but we also want to save Words
+     * as part of the fields of the AST nodes, hence we need a seperate rule for it in order to extract the token and
+     * construct a new Word object (see the type alias above) so that it may persist after the parser has been destroyed
+     * Arguments:
+     *  self -> mutable as we are modifying the Peekable<> iterator by consuming tokens
+     * Returns:
+     *  The next Word in the input stream, if it is one
+     *  An Error if itsn't a Word
+     */
     fn word(&mut self) -> Result<Word, &'static str> {
         if let Some(word) = self.tokens.next() && let Token::Word(content) = word {
             Ok(content)
@@ -111,6 +238,24 @@ impl Parser  {
         else { Err("Unexpected Token") }
     }
 
+    /**
+     * Parse rule for assignment statements.
+     * Deconstructs the first WordPart (the one containing the equal sign) into a portion before and after the =
+     * The portion before has already been confirmed as a valid identifier by assg_first(), so we save it as the Assignment's name field
+     * Then we have to collect the rest of the content after the = (which may be spread over multiple WordParts)
+     * Arguments:
+     *  self -> mutable as we are modifying the Peekable<> iterator by consuming tokens
+     * Returns:
+     *  An assignment statement such that its name is the content of the Word read in from the token stream before the =
+     *  and its value is everything in that word after the =
+     *  Should theoretically never throw an error (hence the comedic error messages), but just in-case it is called
+     *  with nothing left on the input stream, it'll throw an error.
+     * Pre-Conditions:
+     *  The next Token is in assg_first()
+     *  Input stream has been initialized to an array of Tokens
+     * Post-Conditions:
+     *  The terminals for this rule are removed from the input stream.
+     */
     fn assg(&mut self) -> Result<Assignment, &'static str> {
         if let Token::Word(part_vec) = self.tokens.next().unwrap() {
             // variable name will always be before the equal sign in the same wordpart,
@@ -137,6 +282,21 @@ impl Parser  {
         }
     }
 
+    /**
+     * Parse rule for Redirect statements
+     * Identifies the redirect type and then consumes the next word after it to find the target
+     * Arguments:
+     *  self -> mutable as we are modifying the Peekable<> iterator by consuming tokens
+     * Returns:
+     *  A redirect statement such that it matches the redirect type at the head of the input stream, with the next token after being the target
+     *  Should theoretically never throw an error (hence the comedic error messages), but just in-case it is called
+     *  with nothing left on the input stream, it'll throw an error.
+     * Pre-Conditions:
+     *  The next Token is in redir_first()
+     *  Input stream has been initialized to an array of Tokens
+     * Post-Conditions:
+     *  The terminals for this rule are removed from the input stream.
+     */
     fn redir(&mut self) -> Result<Redirect, &'static str> {
         match self.tokens.next().unwrap() {
             Token::RedirIn => {
@@ -154,6 +314,22 @@ impl Parser  {
         }
     }
 
+    /**
+     * Parser rule for commands. Note that this method also encompasses the prefix and suffix rules.
+     * All three grammar rules are rolled into one method since the prefixes and suffixes are really only used to allow for proper
+     * shell-like positioning of assignments and redirects (i.e > out COMMAND is legal)
+     * Arguments:
+     *  self -> mutable as we are modifying the Peekable<> iterator by consuming tokens
+     * Returns:
+     *  A SimpleCommand statement such that it contains all the legal assignments, command args and redirects in the given input before
+     *  we read in a Token that corresponds to a different rule
+     *  Throws an Error if it encounters a token that does not match the associated grammar.
+     * Pre-Conditions:
+     *  The next Token is in command_first()
+     *  Input stream has been initialized to an array of Tokens
+     * Post-Conditions:
+     *  The terminals for this rule are removed from the input stream.
+     */
     fn command(&mut self)  -> Result<SimpleCommand, &'static str> {
         let mut assg: Vec<Assignment> = Vec::new();
         let mut argv: Vec<Word> = Vec::new();
@@ -193,6 +369,20 @@ impl Parser  {
         return Ok(SimpleCommand { assignments: assg, argv, redirects })
     }
 
+    /**
+     * Parser rule for pipelines. Essentially just loops over SimpleCommands every time it sees a pipe
+     * and stops when it sees a non-pipe.
+     * Arguments:
+     *  self -> mutable as we are modifying the Peekable<> iterator by consuming tokens
+     * Returns:
+     *  A Pipeline statement that contains every command up until the next non-pipe token (so &,;, &&, ||)
+     *  Throws an Error if it encounters a token that does not match the associated grammar.
+     * Pre-Conditions:
+     *  The next Token is in pipeline_first()
+     *  Input stream has been initialized to an array of Tokens
+     * Post-Conditions:
+     *  The terminals for this rule are removed from the input stream.
+     */
     fn pipeline(&mut self) -> Result<Pipeline, &'static str> {
         let mut commands: Vec<SimpleCommand> = Vec::new();
         if self.tokens.peek().is_none() || !command_first(self.tokens.peek().unwrap()) {
@@ -212,6 +402,22 @@ impl Parser  {
         return Ok(Pipeline { commands })
     }
 
+    /**
+     * Parser rule for AndOr statements
+     * Parses the first Pipeline, then matches until it sees a token that isn't && or ||.
+     * Note that that isn't an error case, it simply indicates that we are done parsing an AndOr
+     * Arguments:
+     *  self -> mutable as we are modifying the Peekable<> iterator by consuming tokens
+     * Returns:
+     *  An AndOr statement such that it contains all the pipelines before a non-AndOrOp, along with their associated operator
+     *  so that the executor knows how to execute the pipelines.
+     *  Throws an Error if it encounters a token that does not match the associated grammar.
+     * Pre-Conditions:
+     *  The next Token is in and_or_first()
+     *  Input stream has been initialized to an array of Tokens
+     * Post-Conditions:
+     *  The terminals for this rule are removed from the input stream.
+     */
     fn and_or(&mut self) -> Result<AndOr,&'static str>  {
         if !pipeline_first(self.tokens.peek().unwrap()) {
             return Err("Unexpected Token!");
@@ -245,6 +451,21 @@ impl Parser  {
         return Ok(AndOr { first, rest })
     }
 
+    /**
+     * Parser rule for a Sequence.
+     * A sequence is really just AndOrs followed by whether they run in the background/foreground
+     * Arguments:
+     *  self -> mutable as we are modifying the Peekable<> iterator by consuming tokens
+     * Returns:
+     *  A Sequence statement such that it contains all the AndOrs along with their foreground status.
+     *  Note that if we only have one AndOr, no supplied status is also perfectly legal
+     *  Throws an Error if it encounters a token that does not match the associated grammar.
+     * Pre-Conditions:
+     *  The next Token is in sequence_first()
+     *  Input stream has been initialized to an array of Tokens
+     * Post-Conditions:
+     *  The terminals for this rule are removed from the input stream.
+     */
     fn sequence(&mut self) -> Result<Sequence, &'static str> {
         let mut commands: Vec<(AndOr, bool)> = Vec::new();
         if self.tokens.peek().is_none() {
@@ -303,6 +524,17 @@ impl Parser  {
     }
 }
 
+/**
+ * Front facing interface for the parser.
+ * Simply supply a vector of tokens and recieve its corresponding AST
+ * Propogates errors from the Parser struct's methods
+ * Arguments:
+ *  tokens - a Vector of Tokens [so sequence of tokens] we wish to parse
+ * Returns:
+ *  The parsed AST corresponding to tokens
+ *  Or an Error if it does not match the grammar
+ * No pre/post-conditions.
+ */
 pub fn parse(tokens: Vec<Token>) -> Result<Sequence, &'static str>{
     let mut parser: Parser = Parser::new(tokens);
     return parser.sequence();
