@@ -3,7 +3,7 @@ A simple interactive Shell written in Rust
 
 ## Supported Features
 - Basic command execution
-- Bariable assignment and expansion
+- Variable assignment and expansion
 - Setting of environment variables
 - Simple redirects
 - Pipes between programs
