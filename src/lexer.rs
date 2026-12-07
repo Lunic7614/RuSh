@@ -85,60 +85,45 @@ impl<'a> Lexer<'a> {
     fn read_word(&mut self) -> Result<Token, &'static str> {
         const NONWORDS: &str = "|<>&;";
         let first = self.input.peek().unwrap(); // safe to unwrap since caller verified it exists
-        match first {
-            /*'\'' => {
-                let single_quote = self.read_single_quote()?;
-                let mut temp_vec = Vec::new();
-                temp_vec.push(single_quote);
-                Ok(Token::Word(temp_vec))
-            }
-            '"' => {
-                let double_quote = self.read_double_quote()?;
-                Ok(Token::Word(double_quote))
-            }*/
-            _ => {
-                // loose word, so terminates at space or beginning of possible new token
-                let mut parts: Vec<WordPart> = Vec::new();
-                if *first =='$' {
-                    parts.push(self.read_var(Quotation::None));
-                    
-                }
-                let mut current_part: String = String::new();
-                while self.input.peek().is_some() && !(NONWORDS.contains(*self.input.peek().unwrap()) || self.input.peek().unwrap().is_ascii_whitespace()) {
-                    match self.input.peek().unwrap() {
-                        '$' => {
-                            if !current_part.is_empty() {
-                                // save the pre-exisitng read-in word then attempt to read in the variable
-                                parts.push(WordPart::Literal(current_part.clone(), Quotation::None));
-                                current_part.clear();
-                            }
-                            parts.push(self.read_var(Quotation::None));
-                        }
-                        '\'' => {
-                            if !current_part.is_empty() {
-                                // save the pre-exisitng read-in word then attempt to read in the single quoted str
-                                parts.push(WordPart::Literal(current_part.clone(), Quotation::None));
-                                current_part.clear();
-                            }
-                            let single_quote = self.read_single_quote()?;
-                            parts.push(single_quote);
-                        }
-                        '"' => {
-                            if !current_part.is_empty() {
-                                // save the pre-exisitng read-in word then attempt to read in the double quoted str
-                                parts.push(WordPart::Literal(current_part.clone(), Quotation::None));
-                                current_part.clear();
-                            }
-                            let mut double_quote = self.read_double_quote()?;
-                            parts.append(&mut double_quote);
-                        }
-                        _ => { current_part.push(self.input.next().unwrap()); }
+        // loose word, so terminates at space or beginning of possible new token
+        let mut parts: Vec<WordPart> = Vec::new();
+        if *first =='$' {
+            parts.push(self.read_var(Quotation::None));
+        }
+        let mut current_part: String = String::new();
+        while self.input.peek().is_some() && !(NONWORDS.contains(*self.input.peek().unwrap()) || self.input.peek().unwrap().is_ascii_whitespace()) {
+            match self.input.peek().unwrap() {
+                '$' => {
+                    if !current_part.is_empty() {
+                        // save the pre-exisitng read-in word then attempt to read in the variable
+                        parts.push(WordPart::Literal(current_part.clone(), Quotation::None));
+                        current_part.clear();
                     }
+                    parts.push(self.read_var(Quotation::None));
                 }
-                if !current_part.is_empty() {parts.push(WordPart::Literal(current_part.clone(), Quotation::None));}
-                return Ok(Token::Word(parts));
+                '\'' => {
+                    if !current_part.is_empty() {
+                        // save the pre-exisitng read-in word then attempt to read in the single quoted str
+                        parts.push(WordPart::Literal(current_part.clone(), Quotation::None));
+                        current_part.clear();
+                    }
+                    let single_quote = self.read_single_quote()?;
+                    parts.push(single_quote);
+                }
+                '"' => {
+                    if !current_part.is_empty() {
+                        // save the pre-exisitng read-in word then attempt to read in the double quoted str
+                        parts.push(WordPart::Literal(current_part.clone(), Quotation::None));
+                        current_part.clear();
+                    }
+                    let mut double_quote = self.read_double_quote()?;
+                    parts.append(&mut double_quote);
+                }
+                _ => { current_part.push(self.input.next().unwrap()); }
             }
         }
+        if !current_part.is_empty() {parts.push(WordPart::Literal(current_part.clone(), Quotation::None));}
+        return Ok(Token::Word(parts));            
     }  
 
     fn read_var(&mut self, quote_status: Quotation) -> WordPart {
@@ -157,11 +142,6 @@ impl<'a> Lexer<'a> {
                 WordPart::Var(self.input.next().unwrap().to_string(), quote_status)
             }
             // maybe implemented braced vars later
-            /*else if next.unwrap().eq(&'{') {
-                let ident: String = String::new();
-
-                WordPart::Var(ident, quote_status)
-            }*/
             else {
                 WordPart::Literal("$".to_owned(), quote_status)
             }

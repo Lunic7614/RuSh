@@ -158,15 +158,6 @@ impl Parser  {
         let mut assg: Vec<Assignment> = Vec::new();
         let mut argv: Vec<Word> = Vec::new();
         let mut redirects: Vec<Redirect> = Vec::new();
-        /*while let Some(next_tok) = self.tokens.peek() && assg_first(next_tok) {
-            assg.push(self.assg()?);
-        }
-        while let Some(next_tok) = self.tokens.peek() && matches!(next_tok, Token::Word(_)) {
-            argv.push(self.word()?);
-        }
-        while let Some(next_tok) = self.tokens.peek() && redir_first(next_tok) {
-            redirects.push(self.redir()?);
-        }*/
         // apparently you can have > out COMMAND and it's equivalent to COMMAND > out???
         // confirmed it in bash lol
         while let Some(next_tok) = self.tokens.peek()  {
